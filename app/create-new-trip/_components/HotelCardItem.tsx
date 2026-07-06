@@ -19,17 +19,18 @@ const getValidImageUrl = (url?: string) => {
 
 type Props={
     hotel:Hotel,
-    destination?: string
+    destination?: string,
+    photoIndex?: number
 }
 
-function HotelCardItem({hotel, destination}:Props) {
+function HotelCardItem({hotel, destination, photoIndex = 0}:Props) {
 
         const [photoUrl,setPhotoUrl]=useState<string>(() => getValidImageUrl(hotel?.hotel_image_url));
 
         useEffect(()=>{
             setPhotoUrl(getValidImageUrl(hotel?.hotel_image_url));
             hotel&&GetGooglePlaceDetail();
-        },[hotel])
+        },[hotel, destination, photoIndex])
 
         const GetGooglePlaceDetail=async()=>{
         try {
@@ -37,10 +38,10 @@ function HotelCardItem({hotel, destination}:Props) {
                 hotel?.hotel_name,
                 hotel?.hotel_address,
                 destination,
-                'hotel exterior travel',
             ].filter(Boolean).join(' ');
             const result=await axios.post('/api/google-place-detail',{
-                placeName
+                placeName,
+                photoIndex
             });
             if(result?.data?.error){
                 return;
@@ -56,8 +57,8 @@ function HotelCardItem({hotel, destination}:Props) {
 
   return (
     <div  className='flex flex-col gap-1'>
-                    <Image src={photoUrl} alt='place-image' width={400} height={200}
-                    className='rounded-xl shadow object-cover mb-2 w-full h-200px'
+                    <Image src={photoUrl} alt={hotel?.hotel_name ?? 'Hotel image'} width={400} height={200}
+                    className='rounded-xl shadow object-cover mb-2 w-full h-50'
                     unoptimized
                     onError={() => setPhotoUrl(FALLBACK_IMAGE)}
                     />

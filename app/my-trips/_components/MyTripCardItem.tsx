@@ -26,6 +26,9 @@ const CITY_COVER_QUERIES = [
     'main square city landmark travel',
 ]
 
+const buildQuery = (...values: Array<string | undefined>) =>
+    values.map((value) => value?.trim()).filter(Boolean).join(' ');
+
 const getSavedTripImageUrl = (trip: Trip, imageIndex: number) => {
     const placeImages = trip?.tripDetail?.itinerary
         ?.flatMap((day) => day.activities ?? [])
@@ -39,10 +42,22 @@ const getSavedTripImageUrl = (trip: Trip, imageIndex: number) => {
     return getValidImageUrl(images[imageIndex % Math.max(images.length, 1)]);
 }
 
-const getCityCoverQuery = (trip: Trip, imageIndex: number) => {
+const getSavedTripPhotoQuery = (trip: Trip, imageIndex: number) => {
     const destination = trip?.tripDetail?.destination?.trim();
+    const activities = trip?.tripDetail?.itinerary?.flatMap((day) => day.activities ?? []) ?? [];
+    const hotels = trip?.tripDetail?.hotels ?? [];
+    const exactItems = [
+        ...activities.map((activity) => buildQuery(activity.place_name, activity.place_address, destination)),
+        ...hotels.map((hotel) => buildQuery(hotel.hotel_name, hotel.hotel_address, destination)),
+    ].filter(Boolean);
 
-    if(!destination) return '';
+    if(exactItems.length > 0) {
+        return exactItems[imageIndex % exactItems.length];
+    }
+
+    if(!destination) {
+        return '';
+    }
 
     return `${destination} ${CITY_COVER_QUERIES[imageIndex % CITY_COVER_QUERIES.length]}`;
 }
@@ -63,13 +78,13 @@ function MyTripCardItem({trip, imageIndex, priority = false}:Props) {
   setPhotoUrl(getSavedTripImageUrl(trip, imageIndex));
 
   const GetGooglePlaceDetail=async()=>{
-      const placeName = getCityCoverQuery(trip, imageIndex);
+      const placeName = getSavedTripPhotoQuery(trip, imageIndex);
       if(!placeName) return;
 
       try {
           const result=await axios.post('/api/google-place-detail',{
               placeName,
-              photoIndex: imageIndex
+              photoIndex: 0
           });
           if(!isMounted || result?.data?.error){
               return;

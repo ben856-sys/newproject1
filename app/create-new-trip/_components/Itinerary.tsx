@@ -24,8 +24,8 @@ function Itinerary() {
       title: "Hotels",
       content: (
         <div className='grid grid-cols-1 md:grid-cols-2 gap-4'>
-          {tripData?.hotels.map((hotel) => (
-            <HotelCardItem key={hotel.hotel_name} hotel={hotel} destination={tripData.destination} />
+          {tripData?.hotels.map((hotel, index) => (
+            <HotelCardItem key={hotel.hotel_name} hotel={hotel} destination={tripData.destination} photoIndex={index} />
           ))}
         </div>
       ),
@@ -36,8 +36,13 @@ function Itinerary() {
         <div>
           <p>Best Time : {dayData.best_time_to_visit_day}</p>
           <div className='grid grid-cols-1 md:grid-cols-2 gap-4'>
-            {dayData?.activities.map((activity) => (
-              <PlaceCardItem key={`${dayData.day}-${activity.place_name}`} activity={activity} destination={tripData.destination} />
+            {dayData?.activities.map((activity, index) => (
+              <PlaceCardItem
+                key={`${dayData.day}-${activity.place_name}`}
+                activity={activity}
+                destination={tripData.destination}
+                photoIndex={(dayData.day - 1) * 2 + index}
+              />
             ))}
           </div>
         </div>

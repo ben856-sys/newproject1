@@ -19,15 +19,16 @@ const getValidImageUrl = (url?: string) => {
 
 type Props={
     activity:Activity,
-    destination?: string
+    destination?: string,
+    photoIndex?: number
 }
-function PlaceCardItem({activity, destination}:Props) {
+function PlaceCardItem({activity, destination, photoIndex = 0}:Props) {
           const [photoUrl,setPhotoUrl]=useState<string>(() => getValidImageUrl(activity?.place_image_url));
   
           useEffect(()=>{
               setPhotoUrl(getValidImageUrl(activity?.place_image_url));
               activity && GetGooglePlaceDetail();
-          },[activity])
+          },[activity, destination, photoIndex])
   
           const GetGooglePlaceDetail=async()=>{
           try {
@@ -35,10 +36,10 @@ function PlaceCardItem({activity, destination}:Props) {
                   activity?.place_name,
                   activity?.place_address,
                   destination,
-                  'tourist attraction travel',
               ].filter(Boolean).join(' ');
               const result=await axios.post('/api/google-place-detail',{
-                  placeName
+                  placeName,
+                  photoIndex
               });
               if(result?.data?.error){
                   return;

@@ -8,6 +8,8 @@ const openai = new OpenAI({
   apiKey: process.env.OPENROUTER_API_KEY,
 });
 
+const GOOGLE_PLACES_TEXT_SEARCH_URL = "https://places.googleapis.com/v1/places:searchText";
+
 const PROMPT = [
   "You are an AI Trip Planner Agent. Your goal is to help the user plan a trip by asking one relevant trip-related question at a time.",
   "",
@@ -241,21 +243,61 @@ const getFallbackImage = (images: string[], index: number, destination: string) 
   return `${baseUrl}?auto=format&fit=crop&w=900&q=80&sig=${cacheKey}`;
 };
 
+const getGooglePlacePhotoUrl = async (query: string, photoIndex = 0) => {
+  const apiKey = process.env.GOOGLE_PLACE_API_KEY;
+  const textQuery = query.trim();
+
+  if (!apiKey || !textQuery) return '';
+
+  try {
+    const response = await fetch(GOOGLE_PLACES_TEXT_SEARCH_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Goog-Api-Key": apiKey,
+        "X-Goog-FieldMask": "places.photos",
+      },
+      body: JSON.stringify({
+        textQuery,
+        maxResultCount: 3,
+      }),
+    });
+
+    if (!response.ok) return '';
+
+    const result = await response.json();
+    const selectedPlace = result?.places?.find((place: any) => Array.isArray(place?.photos) && place.photos.length > 0);
+    const photos = selectedPlace?.photos ?? [];
+    const selectedPhotoIndex = Math.abs(Number(photoIndex) || 0) % Math.max(photos.length, 1);
+    const photoName = photos[selectedPhotoIndex]?.name;
+
+    return photoName ? `/api/google-place-photo?name=${encodeURIComponent(photoName)}` : '';
+  } catch {
+    return '';
+  }
+};
+
 const isUsableImageUrl = (url?: unknown) => {
   const value = String(url ?? '').trim().toLowerCase();
 
-  return value.startsWith('http') && value !== 'string';
+  return (value.startsWith('http') || value.startsWith('/api/google-place-photo')) && value !== 'string';
 };
 
-const normalizeTripImages = (tripPlan: any) => {
+const normalizeTripImages = async (tripPlan: any) => {
   if (!tripPlan) return tripPlan;
 
   const destination = String(tripPlan.destination ?? 'trip');
   const usedImages = new Set<string>();
 
   tripPlan.hotels = Array.isArray(tripPlan.hotels)
-    ? tripPlan.hotels.map((hotel: any, index: number) => {
-      let imageUrl = String(hotel?.hotel_image_url ?? '').trim();
+    ? await Promise.all(tripPlan.hotels.map(async (hotel: any, index: number) => {
+      const originalImageUrl = String(hotel?.hotel_image_url ?? '').trim();
+      const placeQuery = [hotel?.hotel_name, hotel?.hotel_address, destination].filter(Boolean).join(' ');
+      let imageUrl = await getGooglePlacePhotoUrl(placeQuery, index);
+
+      if (!imageUrl && isUsableImageUrl(originalImageUrl)) {
+        imageUrl = originalImageUrl;
+      }
 
       if (!isUsableImageUrl(imageUrl) || usedImages.has(imageUrl)) {
         imageUrl = getFallbackImage(hotelImages, index, destination);
@@ -267,18 +309,24 @@ const normalizeTripImages = (tripPlan: any) => {
         ...hotel,
         hotel_image_url: imageUrl,
       };
-    })
+    }))
     : [];
 
   let activityIndex = 0;
   tripPlan.itinerary = Array.isArray(tripPlan.itinerary)
-    ? tripPlan.itinerary.map((day: any) => ({
+    ? await Promise.all(tripPlan.itinerary.map(async (day: any) => ({
       ...day,
       activities: Array.isArray(day?.activities)
-        ? day.activities.map((activity: any) => {
-          let imageUrl = String(activity?.place_image_url ?? '').trim();
+        ? await Promise.all(day.activities.map(async (activity: any) => {
+          const originalImageUrl = String(activity?.place_image_url ?? '').trim();
           const currentIndex = activityIndex;
           activityIndex += 1;
+          const placeQuery = [activity?.place_name, activity?.place_address, destination].filter(Boolean).join(' ');
+          let imageUrl = await getGooglePlacePhotoUrl(placeQuery, currentIndex);
+
+          if (!imageUrl && isUsableImageUrl(originalImageUrl)) {
+            imageUrl = originalImageUrl;
+          }
 
           if (!isUsableImageUrl(imageUrl) || usedImages.has(imageUrl)) {
             imageUrl = getFallbackImage(activityImages, currentIndex, destination);
@@ -290,9 +338,9 @@ const normalizeTripImages = (tripPlan: any) => {
             ...activity,
             place_image_url: imageUrl,
           };
-        })
+        }))
         : [],
-    }))
+    })))
     : [];
 
   return tripPlan;
@@ -404,7 +452,7 @@ export async function POST(req:NextRequest) {
     : [];
 
   try{
-    const completion = await openai.chat.completions.create({
+    const completion =await openai.chat.completions.create({
       model: 'openai/gpt-4.1-mini',
       response_format: {type:'json_object'},
       max_tokens: isFinal ? 4000 :200,
@@ -422,7 +470,7 @@ export async function POST(req:NextRequest) {
 
     if (isFinal) {
       if (!parsed?.trip_plan && parsed?.destination) {
-        return NextResponse.json({ trip_plan: normalizeTripImages(parsed) });
+        return NextResponse.json({ trip_plan: await normalizeTripImages(parsed) });
       }
 
       if (!parsed?.trip_plan) {
@@ -437,7 +485,7 @@ export async function POST(req:NextRequest) {
 
       return NextResponse.json({
         ...parsed,
-        trip_plan: normalizeTripImages(parsed.trip_plan),
+        trip_plan: await normalizeTripImages(parsed.trip_plan),
       });
     }
 
@@ -458,7 +506,7 @@ export async function POST(req:NextRequest) {
         isFinal
           ? {
             ...fallbackPayload,
-            trip_plan: normalizeTripImages((fallbackPayload as any).trip_plan),
+            trip_plan: await normalizeTripImages((fallbackPayload as any).trip_plan),
           }
           : fallbackPayload
       );

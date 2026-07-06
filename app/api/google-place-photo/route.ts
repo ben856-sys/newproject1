@@ -12,7 +12,14 @@ export async function GET(req: NextRequest) {
         return NextResponse.json({ error: "Photo name is required" }, { status: 400 });
     }
 
-    const photoUrl = `https://places.googleapis.com/v1/${photoName}/media?maxHeightPx=1000&maxWidthPx=1000&key=${apiKey}`;
+    if (!photoName.startsWith("places/") || !photoName.includes("/photos/")) {
+        return NextResponse.json({ error: "Invalid Google photo name" }, { status: 400 });
+    }
+
+    const photoUrl = new URL(`https://places.googleapis.com/v1/${photoName}/media`);
+    photoUrl.searchParams.set("maxHeightPx", "1000");
+    photoUrl.searchParams.set("maxWidthPx", "1000");
+    photoUrl.searchParams.set("key", apiKey);
 
     try {
         const response = await fetch(photoUrl, { redirect: "follow" });
