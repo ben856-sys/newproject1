@@ -1,0 +1,11 @@
+clerk-nextjs
+my-app
+.git
+.gitignore
+DEPLOYMENT.md
+DEPLOYMENT_CHECKLIST.md
+deploy.sh
+.env.example
+node_modules
+.next
+.convex
