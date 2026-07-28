@@ -154,6 +154,13 @@ const isOpenRouterCreditError = (error: unknown) => {
   return status === 402 || message.includes("requires more credits") || message.includes("can only afford");
 };
 
+const isOpenRouterAuthenticationError = (error: unknown) => {
+  const message = getErrorMessage(error).toLowerCase();
+  const status = getOpenRouterStatus(error);
+
+  return status === 401 || message.includes("missing authentication header");
+};
+
 const fallbackQuestions = [
   {
     resp: "Where are you starting from?",
@@ -187,6 +194,7 @@ const fallbackQuestions = [
 
 const starterPrompts = new Set([
   "create new trip",
+  "create a new trip",
   "inspire me where to go",
   "discover hidden gems",
   "adventure destination",
@@ -451,6 +459,19 @@ export async function POST(req:NextRequest) {
     }))
     : [];
 
+  const useLocalFallback = !process.env.OPENROUTER_API_KEY
+    || process.env.OPENROUTER_API_KEY.includes('your_');
+
+  if (useLocalFallback) {
+    const fallbackPayload = isFinal ? buildFallbackTripPlan(chatMessages) : buildFallbackResponse(chatMessages);
+
+    return NextResponse.json(
+      isFinal
+        ? { ...fallbackPayload, trip_plan: await normalizeTripImages((fallbackPayload as any).trip_plan) }
+        : fallbackPayload
+    );
+  }
+
   try{
     const completion =await openai.chat.completions.create({
       model: 'openai/gpt-4.1-mini',
@@ -499,7 +520,7 @@ export async function POST(req:NextRequest) {
     console.error("AI model route failed:", e);
     const details = getErrorMessage(e);
 
-    if (isOpenRouterCreditError(e)) {
+    if (isOpenRouterCreditError(e) || isOpenRouterAuthenticationError(e)) {
       const fallbackPayload = isFinal ? buildFallbackTripPlan(chatMessages) : buildFallbackResponse(chatMessages);
 
       return NextResponse.json(

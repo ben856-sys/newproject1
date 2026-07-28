@@ -3,8 +3,9 @@
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { Loader, Send } from 'lucide-react'
-import React, { useRef, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import axios from 'axios'
+import { useRouter, useSearchParams } from 'next/navigation'
 import EmptyBoxState from './EmptyBoxState'
 import GroupSizeUi from './GroupSizeUi'
 import BudgetUi from './BudgetUi'
@@ -122,11 +123,14 @@ function ChatBox() {
   const[userInput, setUserInput]=useState<string>();
   const[loading, setLoading]=useState(false);
   const[isFinal,setIsFinal]=useState(false);
-  const[tripDetail,setTripDetail]=useState<TripInfo>()
+  const [savedTripId, setSavedTripId] = useState<string | null>(null);
   const isSendingRef = useRef(false);
   const finalTripRequestedRef = useRef(false);
+  const initialPromptSentRef = useRef(false);
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const saveTripDetail=useMutation(api.tripDetail.CreateTripDetail)
-  const {userDetail,setUserDetail}=useUserDetail();
+  const {userDetail}=useUserDetail();
   //@ts-ignore
   const{tripDetailInfo, setTripDetailInfo}=useTripDetail();
 
@@ -163,6 +167,15 @@ function ChatBox() {
     const uid = getUserId(userDetail as UserDetail);
     if(!uid) {
       console.warn('Trip not saved: missing Convex user id.');
+      setMessages((prev: Message[]) => [
+        ...prev,
+        {
+          role: 'assistant',
+          content: 'Please wait a moment for your account to finish loading, then try again.',
+          ui: '',
+        },
+      ]);
+      finalTripRequestedRef.current = false;
       return;
     }
     if(!tripPlan) {
@@ -171,13 +184,28 @@ function ChatBox() {
       return;
     }
 
-    setTripDetail(tripPlan);
     setTripDetailInfo(result?.data?.trip_plan);
-    await saveTripDetail({
-      tripId:crypto.randomUUID(),
-      tripDetail:tripPlan,
-      uid
-    });
+    const tripId = crypto.randomUUID();
+
+    try {
+      await saveTripDetail({
+        tripId,
+        tripDetail:tripPlan,
+        uid
+      });
+      setSavedTripId(tripId);
+    } catch (error) {
+      console.warn('Trip not saved to Convex.', error);
+      setMessages((prev: Message[]) => [
+        ...prev,
+        {
+          role: 'assistant',
+          content: 'Your itinerary was generated, but it could not be saved. Please check your Convex connection and try again.',
+          ui: '',
+        },
+      ]);
+      finalTripRequestedRef.current = false;
+    }
   }
 
   const onSend= async (selectedInput?:string)=>{
@@ -234,6 +262,14 @@ function ChatBox() {
     } 
   }
 
+  useEffect(() => {
+    const initialPrompt = searchParams.get('prompt')?.trim();
+    if (initialPrompt && !initialPromptSentRef.current) {
+      initialPromptSentRef.current = true;
+      void onSend(initialPrompt);
+    }
+  }, [searchParams]);
+
   const RenderGenerativeUi=(ui:string, isLatestMessage:boolean)=>{
     if(!isLatestMessage) return null;
 
@@ -249,8 +285,10 @@ function ChatBox() {
     }else if(generativeUi=='tripDuration'){
         return <SelectDaysUi onSelectedOption={(v:string)=>onSend(v)}/>
     }else if(generativeUi=='final'){
-        return <FinalUi  viewTrip={() => {}}
-        disable={!tripDetail}
+        return <FinalUi  viewTrip={() => {
+          if (savedTripId) router.push(`/view-trips/${savedTripId}`);
+        }}
+        disable={!savedTripId}
         />
     }
     return null

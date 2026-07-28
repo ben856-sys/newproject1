@@ -4,6 +4,9 @@ const isPublicRoute = createRouteMatcher([
   '/sign-in(.*)',
   '/sign-up(.*)',
   '/',
+  '/pricing(.*)',
+  '/create-new-trip(.*)',
+  '/api/aimodel(.*)',
   '/api/google-place-detail(.*)',
   '/api/google-place-photo(.*)',
 ])
